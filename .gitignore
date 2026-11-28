@@ -1,0 +1,15 @@
+# 원본 푸티지는 저장소에 올리지 않음 (용량·저작권). 아틀라스(atlas/)만 커밋.
+footage/
+*.mov
+*.mxf
+*.mts
+
+# 녹화 결과물
+video-matrix-*.mp4
+video-matrix-*.webm
+
+# 로컬 도구 설정
+.claude/
+__pycache__/
+.DS_Store
+Thumbs.db

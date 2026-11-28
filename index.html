@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VIDEO MATRIX — 비디오 월 합성기 (프로토타입)</title>
+<style>
+  :root{
+    --bg:#0b0b0c; --panel:#141416; --line:#26262a; --text:#e8e6e1; --dim:#8d8b86;
+    --accent:#ff5a36; --ok:#5fd38d; --warn:#ffb340;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font:13px/1.45 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+  #app{display:flex;height:100%}
+  #panel{width:300px;flex:none;background:var(--panel);border-right:1px solid var(--line);
+    overflow-y:auto;padding:18px 18px 40px}
+  h1{font:700 15px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.08em;margin:0 0 2px}
+  .sub{color:var(--dim);font-size:12px;margin-bottom:18px}
+  section{border-top:1px solid var(--line);padding:14px 0 6px}
+  section h2{font:600 11px/1 ui-monospace,Consolas,monospace;letter-spacing:.12em;color:var(--dim);
+    text-transform:uppercase;margin:0 0 10px}
+  .row{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px}
+  .row output{font-family:ui-monospace,Consolas,monospace;color:var(--dim);font-size:12px}
+  input[type=range]{width:100%;accent-color:var(--accent);margin:4px 0 2px}
+  select{width:100%;background:#0e0e10;color:var(--text);border:1px solid var(--line);
+    border-radius:6px;padding:6px 8px;font:inherit;margin-top:4px}
+  .btns{display:flex;gap:6px;flex-wrap:wrap}
+  button,.filebtn{background:#1e1e22;color:var(--text);border:1px solid #33333a;border-radius:6px;
+    padding:7px 10px;font:inherit;cursor:pointer;flex:1 1 auto;text-align:center;white-space:nowrap}
+  button:hover,.filebtn:hover{border-color:#55555e}
+  button.on{border-color:var(--accent);color:var(--accent)}
+  button.rec{background:var(--accent);border-color:var(--accent);color:#fff}
+  .filebtn input{display:none}
+  .note{color:var(--dim);font-size:12px;margin:8px 0 0}
+  textarea{width:100%;height:64px;background:#0e0e10;color:var(--text);border:1px solid var(--line);
+    border-radius:6px;padding:6px 8px;font:12px ui-monospace,Consolas,monospace;resize:vertical;margin-top:6px}
+  #footlist{list-style:none;margin:8px 0 0;padding:0;max-height:180px;overflow:auto}
+  #footlist li{display:flex;gap:6px;align-items:center;font-size:12px;padding:3px 0;border-bottom:1px dashed var(--line)}
+  #footlist .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #footlist .s{color:var(--dim)} #footlist .s.ok{color:var(--ok)} #footlist .s.bad{color:var(--warn)}
+  #footlist button{flex:none;padding:0 6px;font-size:12px}
+  .check{display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer}
+  #atlasView{width:100%;margin-top:8px;border:1px solid var(--line);display:none;image-rendering:pixelated}
+  #stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;
+    min-width:0;padding:20px;background:#000}
+  #gl{max-width:100%;max-height:100%;width:auto;height:auto;display:block;box-shadow:0 0 60px #000}
+  #stage.drag::after{content:"여기에 영상을 놓으세요";position:absolute;inset:16px;border:2px dashed var(--accent);
+    display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--accent);
+    background:rgba(0,0,0,.6);border-radius:12px}
+  #status{position:absolute;left:14px;bottom:10px;font:11px ui-monospace,Consolas,monospace;color:#6c6a66}
+  #recdot{position:absolute;top:16px;right:20px;font:12px ui-monospace,Consolas,monospace;color:var(--accent);display:none}
+  #stage:fullscreen{padding:0}
+  #stage:fullscreen #status{display:none}
+  #pool{position:fixed;left:-10000px;top:0;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none}
+  .admin-only{display:none}
+  body.admin .admin-only{display:block}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <h1>VIDEO MATRIX</h1>
+    <div class="sub">하나의 영상을 수백 개 푸티지로 다시 짜는 비디오 월</div>
+
+    <section>
+      <h2>메인 영상</h2>
+      <div class="btns">
+        <label class="filebtn">영상 열기<input type="file" id="mainFile" accept="video/*"></label>
+        <button id="demoBtn">데모</button>
+        <button id="camBtn">카메라</button>
+      </div>
+      <div class="btns" style="margin-top:6px">
+        <button id="playBtn">일시정지</button>
+        <button id="muteBtn">소리 켜짐</button>
+      </div>
+      <p class="note">영상을 화면에 끌어다 놓아도 됩니다. 파일은 서버로 올라가지 않고 이 브라우저 안에서만 처리됩니다.</p>
+    </section>
+
+    <section>
+      <h2>모자이크</h2>
+      <div class="row"><span>가로 모니터 수</span><output id="cols-v"></output></div>
+      <input type="range" id="cols" min="4" max="48" step="1" value="20">
+      <div class="row"><span>색 맞춤 (푸티지 → 원본 색)</span><output id="tint-v"></output></div>
+      <input type="range" id="tint" min="0" max="1" step="0.01" value="0.75">
+      <div class="row"><span>원본 섞기</span><output id="orig-v"></output></div>
+      <input type="range" id="orig" min="0" max="1" step="0.01" value="0.12">
+      <div class="row"><span>원본 전체가 뜨는 모니터</span><output id="origCells-v"></output></div>
+      <input type="range" id="origCells" min="0" max="0.3" step="0.01" value="0.04">
+    </section>
+
+    <section>
+      <h2>리듬</h2>
+      <select id="rhythm">
+        <option value="organic">자연 — 모니터마다 제각각 바뀜</option>
+        <option value="wave">파도 — 박자마다 대각선으로 쓸고 지나감</option>
+        <option value="beat">일제 — 박자마다 한꺼번에 바뀜</option>
+      </select>
+      <div class="row"><span>유지 시간 (자연)</span><output id="hold-v"></output></div>
+      <input type="range" id="hold" min="0.2" max="8" step="0.1" value="2.2">
+      <div class="row"><span>BPM (파도·일제)</span><output id="bpm-v"></output></div>
+      <input type="range" id="bpm" min="20" max="180" step="1" value="60">
+    </section>
+
+    <section>
+      <h2>모니터</h2>
+      <div class="row"><span>베젤</span><output id="bezel-v"></output></div>
+      <input type="range" id="bezel" min="0" max="0.22" step="0.005" value="0.07">
+      <div class="row"><span>브라운관 곡률</span><output id="curve-v"></output></div>
+      <input type="range" id="curve" min="0" max="1" step="0.01" value="0.55">
+      <div class="row"><span>주사선·노이즈</span><output id="scan-v"></output></div>
+      <input type="range" id="scan" min="0" max="1" step="0.01" value="0.4">
+    </section>
+
+    <section>
+      <h2>출력</h2>
+      <div class="btns">
+        <button id="recBtn">● 녹화</button>
+        <button id="fsBtn">전체화면</button>
+      </div>
+      <p class="note" id="recNote">녹화가 끝나면 파일이 바로 다운로드됩니다.</p>
+    </section>
+
+    <section class="admin-only">
+      <h2>푸티지 (관리자)</h2>
+      <div class="btns">
+        <label class="filebtn">파일 추가<input type="file" id="footFiles" accept="video/*" multiple></label>
+      </div>
+      <textarea id="footUrls" placeholder="직접 mp4 링크, 한 줄에 하나씩&#10;https://.../clip01.mp4"></textarea>
+      <div class="btns" style="margin-top:6px"><button id="addUrls">링크 추가</button></div>
+      <label class="check"><input type="checkbox" id="useSynth" checked> 샘플 푸티지도 함께 사용</label>
+      <ul id="footlist"></ul>
+      <label class="check"><input type="checkbox" id="showAtlas"> 아틀라스 보기 (디버그)</label>
+      <canvas id="atlasView"></canvas>
+      <p class="note">고정 목록은 파일 상단의 <code>FOOTAGE</code> 배열에 넣으세요. 링크는 CORS가 허용된 직접 영상 주소만 쓸 수 있습니다 (유튜브는 안 됨).</p>
+    </section>
+  </aside>
+
+  <main id="stage">
+    <canvas id="gl"></canvas>
+    <div id="recdot">● REC <span id="rectime">0:00</span></div>
+    <div id="status"></div>
+  </main>
+</div>
+<div id="pool"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   1. 푸티지 설정 — 관리자가 지정
+   - 같은 폴더의 파일: 'footage/clip01.mp4'
+   - 외부 링크: CORS 허용된 직접 mp4/webm 주소만 (유튜브·인스타 링크 불가)
+   - 비어 있으면 내장 샘플 푸티지(절차 생성)로 동작
+   ===================================================================== */
+// 권장: tools/make_atlas.py 로 만든 아틀라스 (영상 1개로 클립 수십 개 재생, 가벼움)
+// 파일이 없으면 조용히 건너뜀. 쓰지 않으려면 '' 로.
+const ATLAS = 'atlas/atlas.json';
+
+// 개별 영상 (아틀라스와 함께 써도 됨, 20~30개 넘으면 무거워짐)
+const FOOTAGE = [
+  // 'footage/clip01.mp4',
+  // 'https://your-storage.example.com/clip02.mp4',
+];
+
+const TW = 160, TH = 120;      // 아틀라스 타일 크기 (4:3 브라운관)
+const ATLAS_COLS = 8;
+const MAX_CLIPS = 64;
+const SYNTH_COUNT = 30;
+
+/* ------------------------------------------------------------------ */
+const $ = id => document.getElementById(id);
+const S = { cols:20, tint:.75, orig:.12, origCells:.04, rhythm:'organic', hold:2.2, bpm:60,
+            bezel:.07, curve:.55, scan:.4, useSynth:true };
+
+/* ---------------- 2. 샘플 푸티지 (절차 생성) ---------------- */
+const noiseTiles = Array.from({length:4}, () => {
+  const c = document.createElement('canvas'); c.width = TW; c.height = TH;
+  const x = c.getContext('2d'), d = x.createImageData(TW, TH);
+  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random()*255; d.data[i]=d.data[i+1]=d.data[i+2]=v; d.data[i+3]=255; }
+  x.putImageData(d, 0, 0); return c;
+});
+const hsl = (h,s,l,a=1) => `hsla(${h},${s}%,${Math.max(0,Math.min(100,l))}%,${a})`;
+
+function makeSynth(i){
+  const type = i % 6;
+  const hue = (i * 47) % 360;
+  const L = [20, 42, 62, 84, 30][Math.floor(i / 6) % 5];
+  const sat = i >= SYNTH_COUNT - 3 ? 0 : 72;
+  const sp = 0.5 + ((i * 0.618) % 1) * 1.5;
+  const names = ['바','펄스','노이즈','줄무늬','궤도','슬레이트'];
+  const draw = (ctx, x, y, t) => {
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, TW, TH); ctx.clip(); ctx.translate(x, y);
+    if (type === 0) {
+      const w = TW / 7, s = t * sp * 30, base = Math.floor(s / w), off = s % w;
+      for (let k = -1; k < 8; k++) {
+        const j = ((k + base) % 7 + 7) % 7;
+        ctx.fillStyle = hsl(hue + j * 22, sat, L + (j % 2 ? 12 : -12));
+        ctx.fillRect(k * w - off, 0, w + 1, TH);
+      }
+    } else if (type === 1) {
+      ctx.fillStyle = hsl(hue, sat, L * .35); ctx.fillRect(0, 0, TW, TH);
+      const r = 18 + 60 * (0.5 + 0.5 * Math.sin(t * sp * 2.2));
+      const cx = TW/2 + Math.sin(t*sp*.7)*30, cy = TH/2 + Math.cos(t*sp*.9)*20;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, hsl(hue + 20, sat, Math.min(96, L + 30))); g.addColorStop(1, hsl(hue, sat, L * .35, 0));
+      ctx.fillStyle = g; ctx.fillRect(0, 0, TW, TH);
+    } else if (type === 2) {
+      ctx.fillStyle = hsl(hue, sat * .5, L); ctx.fillRect(0, 0, TW, TH);
+      ctx.globalAlpha = .28; ctx.globalCompositeOperation = 'overlay';
+      ctx.drawImage(noiseTiles[Math.floor(t * 24) % 4], 0, 0);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = hsl(hue, sat, L + 25, .35); ctx.fillRect(0, (t * sp * 40) % (TH + 20) - 20, TW, 20);
+    } else if (type === 3) {
+      const h = TH / 10, off = (t * sp * 25) % (h * 2);
+      for (let k = -2; k < 12; k++) {
+        ctx.fillStyle = hsl(hue + (k % 2) * 15, sat, L + (k % 2 ? 10 : -10));
+        ctx.fillRect(0, k * h + off, TW, h + 1);
+      }
+    } else if (type === 4) {
+      ctx.fillStyle = hsl(hue, sat, L * .3); ctx.fillRect(0, 0, TW, TH);
+      for (let k = 0; k < 5; k++) {
+        const a = t * sp * (0.6 + k * .25) + k * 1.3, rr = 14 + k * 9;
+        ctx.fillStyle = hsl(hue + k * 28, sat, Math.min(95, L + 22));
+        ctx.beginPath(); ctx.arc(TW/2 + Math.cos(a) * rr * 1.4, TH/2 + Math.sin(a) * rr, 7 + k * 1.5, 0, 7); ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = hsl(hue, sat, L); ctx.fillRect(0, 0, TW, TH);
+      const fr = Math.floor(t * sp * 3);
+      for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 5; gx++) {
+        if (((gx * 7 + gy * 13 + fr) % 5) < 2) {
+          ctx.fillStyle = hsl(hue + 180, sat * .6, L > 50 ? L - 35 : L + 35, .8);
+          ctx.fillRect(10 + gx * 29, 12 + gy * 25, 22, 16);
+        }
+      }
+      ctx.fillStyle = hsl(0, 0, 100, .7); ctx.fillRect(0, (t * sp * 60) % TH, TW, 2);
+    }
+    ctx.restore();
+  };
+  return { kind:'synth', name:`샘플 ${String(i+1).padStart(2,'0')} · ${names[type]}`, ok:true, draw };
+}
+const synthClips = Array.from({length:SYNTH_COUNT}, (_, i) => makeSynth(i));
+
+/* ---------------- 3. 영상 푸티지 ---------------- */
+const videoClips = [];
+// 캔버스가 한 번 오염되면 되돌릴 수 없으므로 검사마다 새 캔버스 사용
+function canRead(v){
+  const c = document.createElement('canvas'); c.width = c.height = 2;
+  const x = c.getContext('2d');
+  try { x.drawImage(v, 0, 0, 2, 2); x.getImageData(0, 0, 1, 1); return true; } catch (e) { return false; }
+}
+
+/* 아틀라스: 영상 1개 안의 타일 하나하나를 클립으로 취급 */
+const atlasClips = [];
+let atlasInfo = null, synthTouched = false;
+async function loadAtlas(url){
+  let info;
+  try { const r = await fetch(url, { cache:'no-cache' }); if (!r.ok) return; info = await r.json(); }
+  catch (e) { return; }
+  const v = document.createElement('video');
+  v.crossOrigin = 'anonymous'; v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+  atlasInfo = { ...info, status:'불러오는 중' }; renderFootList();
+  v.addEventListener('loadeddata', () => {
+    if (!canRead(v)) { atlasInfo.status = 'CORS 차단'; renderFootList(); return; }
+    const [tw, th] = info.tile, cols = info.cols;
+    info.clips.slice(0, MAX_CLIPS).forEach((c, k) => {
+      const sx = (k % cols) * tw, sy = Math.floor(k / cols) * th;
+      atlasClips.push({ kind:'atlas', name:c.name, ok:true,
+        draw:(ctx, x, y) => ctx.drawImage(v, sx, sy, tw, th, x, y, TW, TH) });
+    });
+    atlasInfo.status = 'OK';
+    if (!synthTouched) { S.useSynth = false; $('useSynth').checked = false; }
+    v.play().catch(() => {});
+    rebuildActive();
+  }, { once:true });
+  v.addEventListener('error', () => { atlasInfo.status = '영상 불러오기 실패'; renderFootList(); });
+  $('pool').appendChild(v);
+  v.src = new URL(info.video, new URL(url, location.href)).href;
+}
+
+function drawCover(ctx, src, sw, sh, x, y, w, h){
+  if (!sw || !sh) return;
+  const sc = Math.max(w / sw, h / sh), cw = w / sc, ch = h / sc;
+  ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, x, y, w, h);
+}
+function addVideoClip(src, name){
+  if (videoClips.length >= MAX_CLIPS) return;
+  const v = document.createElement('video');
+  v.crossOrigin = 'anonymous'; v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+  const clip = { kind:'video', name, el:v, ok:false, status:'불러오는 중', src };
+  clip.draw = (ctx, x, y) => drawCover(ctx, v, v.videoWidth, v.videoHeight, x, y, TW, TH);
+  v.addEventListener('loadeddata', () => {
+    clip.ok = canRead(v); clip.status = clip.ok ? 'OK' : 'CORS 차단';
+    v.play().catch(() => {});
+    rebuildActive();
+  }, { once:true });
+  v.addEventListener('error', () => { clip.status = '실패 (주소/CORS)'; renderFootList(); });
+  $('pool').appendChild(v);
+  v.src = src;
+  videoClips.push(clip);
+  renderFootList();
+}
+function removeVideoClip(i){
+  const c = videoClips.splice(i, 1)[0];
+  c.el.pause(); c.el.removeAttribute('src'); c.el.load(); c.el.remove();
+  if (c.src.startsWith('blob:')) URL.revokeObjectURL(c.src);
+  rebuildActive();
+}
+
+/* ---------------- 4. 활성 클립 + 아틀라스 ---------------- */
+let active = [];
+const atlas = document.createElement('canvas');
+const actx = atlas.getContext('2d');
+let aRows = 1;
+const statsCv = document.createElement('canvas');
+const sctx = statsCv.getContext('2d', { willReadFrequently:true });
+const clipY = new Float32Array(MAX_CLIPS), clipCb = new Float32Array(MAX_CLIPS), clipCr = new Float32Array(MAX_CLIPS);
+const statsData = new Uint8Array(MAX_CLIPS * 4);
+let statsDirty = true, lastStats = -1;
+
+function rebuildActive(){
+  const vids = atlasClips.concat(videoClips.filter(c => c.ok));
+  active = (S.useSynth || vids.length === 0) ? vids.concat(synthClips) : vids;
+  active = active.slice(0, MAX_CLIPS);
+  aRows = Math.max(1, Math.ceil(active.length / ATLAS_COLS));
+  atlas.width = ATLAS_COLS * TW; atlas.height = aRows * TH;
+  statsCv.width = ATLAS_COLS * 4; statsCv.height = aRows * 4;
+  lastStats = -1;
+  for (const c of cells) c.clip = -1;   // 인덱스가 바뀌었으니 다시 배정
+  renderFootList();
+}
+function drawAtlas(t){
+  actx.fillStyle = '#000'; actx.fillRect(0, 0, atlas.width, atlas.height);
+  for (let k = 0; k < active.length; k++)
+    active[k].draw(actx, (k % ATLAS_COLS) * TW, Math.floor(k / ATLAS_COLS) * TH, t);
+}
+function computeStats(){
+  sctx.imageSmoothingQuality = 'high';
+  sctx.drawImage(atlas, 0, 0, statsCv.width, statsCv.height);
+  let d; try { d = sctx.getImageData(0, 0, statsCv.width, statsCv.height).data; } catch (e) { return; }
+  const W = statsCv.width;
+  for (let k = 0; k < active.length; k++) {
+    const bx = (k % ATLAS_COLS) * 4, by = Math.floor(k / ATLAS_COLS) * 4;
+    let r = 0, g = 0, b = 0;
+    for (let yy = 0; yy < 4; yy++) for (let xx = 0; xx < 4; xx++) {
+      const o = ((by + yy) * W + bx + xx) * 4; r += d[o]; g += d[o+1]; b += d[o+2];
+    }
+    r /= 16; g /= 16; b /= 16;
+    statsData[k*4] = r; statsData[k*4+1] = g; statsData[k*4+2] = b; statsData[k*4+3] = 255;
+    r /= 255; g /= 255; b /= 255;
+    const Y = .299*r + .587*g + .114*b;
+    clipY[k] = Y; clipCb[k] = (b - Y) * .564; clipCr[k] = (r - Y) * .713;
+  }
+  statsDirty = true;
+}
+
+/* ---------------- 5. 메인 영상 ---------------- */
+const demoCv = document.createElement('canvas'); demoCv.width = 1280; demoCv.height = 720;
+const dctx = demoCv.getContext('2d');
+function drawDemo(t){
+  const W = 1280, H = 720, h0 = (t * 8) % 360;
+  const g = dctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, hsl(h0 + 230, 60, 18)); g.addColorStop(.55, hsl(h0 + 300, 70, 45)); g.addColorStop(1, hsl(h0 + 20, 90, 60));
+  dctx.fillStyle = g; dctx.fillRect(0, 0, W, H);
+  const sx = W * .5 + Math.sin(t * .35) * 360, sy = H * .52 + Math.cos(t * .5) * 60;
+  const sg = dctx.createRadialGradient(sx, sy, 0, sx, sy, 210);
+  sg.addColorStop(0, '#fff6d8'); sg.addColorStop(.45, '#ffd25a'); sg.addColorStop(1, 'rgba(255,140,40,0)');
+  dctx.fillStyle = sg; dctx.beginPath(); dctx.arc(sx, sy, 210, 0, 7); dctx.fill();
+  for (let layer = 0; layer < 3; layer++) {
+    dctx.fillStyle = hsl(250 + layer * 10, 40, 8 + layer * 7);
+    dctx.beginPath(); dctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 20) {
+      const y = H * (.62 + layer * .1) + Math.sin(x * .006 + layer * 2 + t * .1 * (layer + 1)) * 50 + Math.sin(x * .017 + layer) * 18;
+      dctx.lineTo(x, y);
+    }
+    dctx.lineTo(W, H); dctx.fill();
+  }
+  dctx.save(); dctx.translate(W / 2, H * .3); dctx.rotate(Math.sin(t * .4) * .06);
+  dctx.font = '900 150px system-ui, sans-serif'; dctx.textAlign = 'center'; dctx.textBaseline = 'middle';
+  dctx.fillStyle = '#ffffff'; dctx.fillText('MATRIX', 0, 0); dctx.restore();
+  dctx.fillStyle = 'rgba(120,220,255,.85)';
+  dctx.fillRect(((t * 220) % (W + 300)) - 300, H * .86, 300, 26);
+}
+
+let main = { el: demoCv, w: 1280, h: 720, kind: 'demo' };
+const audio = { ctx: null, gain: null, dest: null, muted: false };
+
+function ensureAudio(){
+  if (!audio.ctx) {
+    audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    audio.gain = audio.ctx.createGain(); audio.gain.connect(audio.ctx.destination);
+    audio.dest = audio.ctx.createMediaStreamDestination();
+  }
+  if (audio.ctx.state === 'suspended') audio.ctx.resume();
+}
+function stopMain(){
+  const el = main.el;
+  if (el instanceof HTMLVideoElement) {
+    el.pause();
+    if (el.srcObject) { el.srcObject.getTracks().forEach(t => t.stop()); el.srcObject = null; }
+    if (el.src && el.src.startsWith('blob:')) URL.revokeObjectURL(el.src);
+    el.remove();
+  }
+}
+function setMain(el, w, h, kind){
+  stopMain();
+  main = { el, w, h, kind };
+  layout();
+  updateButtons();
+}
+function setMainFile(file){
+  if (!file || !file.type.startsWith('video/')) return;
+  ensureAudio();
+  const v = document.createElement('video');
+  v.playsInline = true; v.loop = true;
+  $('pool').appendChild(v);
+  v.src = URL.createObjectURL(file);
+  const src = audio.ctx.createMediaElementSource(v);
+  src.connect(audio.gain); src.connect(audio.dest);
+  v.addEventListener('loadedmetadata', () => {
+    setMain(v, v.videoWidth, v.videoHeight, 'file');
+    v.play().catch(() => {});
+  }, { once:true });
+}
+async function startCamera(){
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ width:1280, height:720 }, audio:false });
+    const v = document.createElement('video');
+    v.playsInline = true; v.muted = true; v.srcObject = stream; $('pool').appendChild(v);
+    await v.play();
+    setMain(v, v.videoWidth || 1280, v.videoHeight || 720, 'camera');
+  } catch (e) { alert('카메라를 열 수 없습니다: ' + e.message); }
+}
+
+/* ---------------- 6. 모니터(셀) 상태 ---------------- */
+const glc = $('gl');
+let rows = 1, cells = [], cellA = new Uint8Array(4), cellC = new Uint8Array(4), cellCol = new Float32Array(3);
+const sampCv = document.createElement('canvas');
+const spx = sampCv.getContext('2d', { willReadFrequently:true });
+let lastBeat = -1;
+
+function layout(){
+  const ar = main.h / main.w;
+  let W = Math.min(1920, Math.max(1280, main.w)); W = Math.round(W / 2) * 2;
+  glc.width = W; glc.height = Math.round(W * ar / 2) * 2;
+  rows = Math.max(1, Math.round(S.cols * ar * 4 / 3));
+  const n = S.cols * rows;
+  cells = Array.from({length:n}, () => ({ clip:-1, holdUntil:0, switchAt:-10, seed:Math.random(), orig:false, forceAt:0 }));
+  cellA = new Uint8Array(n * 4); cellC = new Uint8Array(n * 4); cellCol = new Float32Array(n * 3);
+  sampCv.width = S.cols * 4; sampCv.height = rows * 4;
+}
+
+function sampleMain(){
+  const el = main.el;
+  if (el instanceof HTMLVideoElement && el.readyState < 2) return false;
+  spx.imageSmoothingQuality = 'high';
+  spx.drawImage(el, 0, 0, sampCv.width, sampCv.height);
+  const d = spx.getImageData(0, 0, sampCv.width, sampCv.height).data, W = sampCv.width;
+  for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < S.cols; cx++) {
+    let r = 0, g = 0, b = 0;
+    for (let yy = 0; yy < 4; yy++) for (let xx = 0; xx < 4; xx++) {
+      const o = ((cy * 4 + yy) * W + cx * 4 + xx) * 4; r += d[o]; g += d[o+1]; b += d[o+2];
+    }
+    const i = cy * S.cols + cx;
+    cellCol[i*3] = r / 4080; cellCol[i*3+1] = g / 4080; cellCol[i*3+2] = b / 4080;
+  }
+  return true;
+}
+
+function score(i, k){
+  const r = cellCol[i*3], g = cellCol[i*3+1], b = cellCol[i*3+2];
+  const Y = .299*r + .587*g + .114*b, Cb = (b - Y) * .564, Cr = (r - Y) * .713;
+  const dy = Y - clipY[k], db = Cb - clipCb[k], dr = Cr - clipCr[k];
+  return 3 * dy * dy + db * db + dr * dr;
+}
+function bestClip(i, exclude){
+  const n = active.length, x = i % S.cols, y = (i / S.cols) | 0;
+  const nb = [x > 0 ? cells[i-1].clip : -1, x < S.cols-1 ? cells[i+1].clip : -1,
+              y > 0 ? cells[i-S.cols].clip : -1, y < rows-1 ? cells[i+S.cols].clip : -1];
+  let best = -1, bs = 1e9;
+  for (let k = 0; k < n; k++) {
+    if (k === exclude) continue;
+    let s = score(i, k);
+    if (nb.includes(k)) s += .015;           // 이웃과 같은 푸티지 피하기
+    s += Math.random() * .004;
+    if (s < bs) { bs = s; best = k; }
+  }
+  return best < 0 ? 0 : best;
+}
+function switchCell(c, i, t, exclude){
+  c.clip = bestClip(i, active.length > 1 ? exclude : -1);
+  c.switchAt = t;
+  c.holdUntil = t + S.hold * (0.4 + Math.random() * 1.2);
+  c.seed = Math.random();
+  c.orig = Math.random() < S.origCells;
+}
+
+function updateCells(t){
+  const n = active.length; if (!n) return;
+  const beatDur = 60 / S.bpm;
+  if (S.rhythm !== 'organic') {
+    const b = Math.floor(t / beatDur);
+    if (b !== lastBeat) {
+      lastBeat = b;
+      const span = Math.max(1, S.cols + rows - 2), flip = b % 2;
+      cells.forEach((c, i) => {
+        const x = i % S.cols, y = (i / S.cols) | 0;
+        const pos = flip ? (S.cols - 1 - x + y) : (x + y);
+        c.forceAt = t + (S.rhythm === 'wave' ? (pos / span) * beatDur * .9 : Math.random() * .03);
+      });
+    }
+  }
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i];
+    if (c.clip < 0 || c.clip >= n) { c.clip = bestClip(i, -1); c.seed = Math.random(); c.holdUntil = t + S.hold * Math.random(); }
+    else if (c.forceAt && t >= c.forceAt) { c.forceAt = 0; switchCell(c, i, t, c.clip); }
+    else if (S.rhythm === 'organic' && t >= c.holdUntil) switchCell(c, i, t, c.clip);
+    else if (t - c.switchAt > .35) {
+      // 장면이 바뀌어 색이 크게 어긋나면 즉시 교체
+      const k = bestClip(i, -1);
+      if (k !== c.clip && score(i, c.clip) - score(i, k) > .05) switchCell(c, i, t, -1);
+    }
+    const flash = Math.max(0, 1 - (t - c.switchAt) / .16);
+    const o = i * 4;
+    cellA[o] = c.clip; cellA[o+1] = flash * 255; cellA[o+2] = c.seed * 255; cellA[o+3] = c.orig ? 255 : 0;
+    cellC[o] = cellCol[i*3] * 255; cellC[o+1] = cellCol[i*3+1] * 255; cellC[o+2] = cellCol[i*3+2] * 255; cellC[o+3] = 255;
+  }
+}
+
+/* ---------------- 7. WebGL 렌더 ---------------- */
+const gl = glc.getContext('webgl2', { antialias:false, alpha:false });
+const VS = `#version 300 es
+out vec2 vUv;
+void main(){
+  vec2 p = vec2(float((gl_VertexID & 1) << 2), float((gl_VertexID & 2) << 1));
+  gl_Position = vec4(p - 1.0, 0.0, 1.0);
+  vUv = vec2(p.x * 0.5, 1.0 - p.y * 0.5);
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uAtlas, uMain, uCellA, uCellC, uStats;
+uniform vec2 uGrid, uAtlasGrid, uCellPx;
+uniform float uTint, uOrig, uBezel, uCurve, uScan, uTime, uMainAspect, uMaxClips;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float rbox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+void main(){
+  vec2 g = vUv * uGrid;
+  vec2 cell = min(floor(g), uGrid - 1.);
+  vec2 local = g - cell;
+  vec2 cuv = (cell + .5) / uGrid;
+  vec4 A = texture(uCellA, cuv);
+  vec3 C = texture(uCellC, cuv).rgb;
+  float cr = h21(cell + 3.1);
+  float bezOn = min(1., uBezel * 14.);
+
+  vec2 p = local * 2. - 1.;
+  float bz = uBezel * (.8 + .4 * cr);
+  vec2 sp = p / max(1. - 2. * bz, .05);
+  vec2 dp = sp * (1. + uCurve * .16 * dot(sp, sp));
+  vec2 inner = dp * .5 + .5;
+  float aspect = uCellPx.x / uCellPx.y;
+  float d = rbox(dp * vec2(aspect, 1.), vec2(aspect, 1.), .24 * bezOn + .001);
+  float fw = fwidth(d) * 1.2 + 1e-4;
+  float screenMask = 1. - smoothstep(-fw, fw, d);
+
+  // 푸티지 샘플 (모니터마다 다른 크롭·좌우반전)
+  float idx = floor(A.r * 255. + .5);
+  vec2 tileXY = vec2(mod(idx, uAtlasGrid.x), floor(idx / uAtlasGrid.x));
+  float seed = A.b;
+  float z = 1. - .35 * fract(seed * 7.13);
+  vec2 off = (1. - z) * vec2(fract(seed * 3.7), fract(seed * 5.3));
+  vec2 tuv = inner * z + off;
+  if (fract(seed * 11.7) > .5) tuv.x = 1. - tuv.x;
+  tuv = clamp(tuv, .004, .996);
+  vec3 f = texture(uAtlas, (tileXY + tuv) / uAtlasGrid).rgb;
+
+  // 색 맞춤: 푸티지 평균색을 원본 칸 평균색으로 옮김 (질감은 유지)
+  vec3 fm = texture(uStats, vec2((idx + .5) / uMaxClips, .5)).rgb;
+  vec3 gain = clamp(C / max(fm, vec3(.03)), 0., 4.);
+  vec3 matched = clamp(f * gain + max(C - fm * gain, 0.), 0., 1.);
+  vec3 col = mix(f, matched, uTint);
+
+  vec3 frag = texture(uMain, (cell + clamp(inner, 0., 1.)) / uGrid).rgb;
+  col = mix(col, frag, uOrig);
+
+  if (A.a > .5) {               // 원본 전체가 뜨는 모니터
+    vec2 mu = inner - .5;
+    if (uMainAspect > aspect) mu.x *= aspect / uMainAspect; else mu.y *= uMainAspect / aspect;
+    col = texture(uMain, mu + .5).rgb;
+  }
+
+  // 채널 전환 순간의 노이즈
+  float fl = A.g;
+  if (fl > 0.) {
+    float n = h21(floor(inner * vec2(80., 60.)) + fract(uTime * 37.));
+    col = mix(col, vec3(n), fl * .85);
+    col += fl * .6 * smoothstep(.12, 0., abs(inner.y - (1. - fl)));
+  }
+
+  // 주사선·그레인·비네팅·유리 반사
+  float lines = max(uCellPx.y / 3., 20.);
+  col *= 1. - uScan * .45 * (.5 + .5 * sin(inner.y * lines * 6.2831));
+  col += (h21(gl_FragCoord.xy + fract(uTime) * 100.) - .5) * .06 * uScan;
+  col *= 1. - .55 * uCurve * smoothstep(.4, 1.6, length(dp));
+  col += .06 * uCurve * smoothstep(.9, 0., length(dp - vec2(-.45, -.55)));
+
+  // 베젤 (모니터마다 조금씩 다른 색)
+  vec3 bez = vec3(.07 + .07 * cr) * (1. - .25 * p.y) * vec3(1., .98 + .03 * cr, .95);
+  bez *= 1. - .7 * smoothstep(fw * 8., 0., d);
+  vec3 outc = mix(bez, col, screenMask);
+  float gapW = .03 * bezOn;
+  vec2 ap = abs(p);
+  outc *= 1. - smoothstep(1. - gapW - .01, 1. - gapW, max(ap.x, ap.y)) * bezOn;
+  o = vec4(outc, 1.);
+}`;
+function sh(type, src){
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+gl.bindVertexArray(gl.createVertexArray());
+const U = {};
+['uAtlas','uMain','uCellA','uCellC','uStats','uGrid','uAtlasGrid','uCellPx','uTint','uOrig','uBezel','uCurve','uScan','uTime','uMainAspect','uMaxClips']
+  .forEach(n => U[n] = gl.getUniformLocation(prog, n));
+function tex(filter){
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,255]));
+  return t;
+}
+const T = { atlas:tex(gl.LINEAR), main:tex(gl.LINEAR), cellA:tex(gl.NEAREST), cellC:tex(gl.NEAREST), stats:tex(gl.NEAREST) };
+['atlas','main','cellA','cellC','stats'].forEach((k, i) => gl.uniform1i(U['u' + k[0].toUpperCase() + k.slice(1)], i));
+
+function upload(unit, t, src){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); }
+function uploadData(unit, t, w, h, data){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
+
+function render(t, mainReady){
+  upload(0, T.atlas, atlas);
+  if (mainReady) upload(1, T.main, main.el);
+  uploadData(2, T.cellA, S.cols, rows, cellA);
+  uploadData(3, T.cellC, S.cols, rows, cellC);
+  if (statsDirty) { uploadData(4, T.stats, MAX_CLIPS, 1, statsData); statsDirty = false; }
+  gl.viewport(0, 0, glc.width, glc.height);
+  gl.uniform2f(U.uGrid, S.cols, rows);
+  gl.uniform2f(U.uAtlasGrid, ATLAS_COLS, aRows);
+  gl.uniform2f(U.uCellPx, glc.width / S.cols, glc.height / rows);
+  gl.uniform1f(U.uTint, S.tint); gl.uniform1f(U.uOrig, S.orig);
+  gl.uniform1f(U.uBezel, S.bezel); gl.uniform1f(U.uCurve, S.curve); gl.uniform1f(U.uScan, S.scan);
+  gl.uniform1f(U.uTime, t); gl.uniform1f(U.uMainAspect, main.w / main.h); gl.uniform1f(U.uMaxClips, MAX_CLIPS);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+/* ---------------- 8. 루프 ---------------- */
+let fps = 0, fpsT = 0, fpsN = 0;
+const atlasView = $('atlasView'), avx = atlasView.getContext('2d');
+function frame(ts){
+  const t = ts / 1000;
+  if (main.kind === 'demo') drawDemo(t);
+  drawAtlas(t);
+  if (t - lastStats > .2) { computeStats(); lastStats = t; }
+  const ready = sampleMain();
+  updateCells(t);
+  render(t, ready);
+  if ($('showAtlas').checked) {
+    atlasView.width = atlas.width / 2; atlasView.height = atlas.height / 2;
+    avx.drawImage(atlas, 0, 0, atlasView.width, atlasView.height);
+  }
+  fpsN++; if (t - fpsT > 1) { fps = fpsN / (t - fpsT); fpsN = 0; fpsT = t;
+    $('status').textContent = `${S.cols}×${rows} 모니터 · 푸티지 ${active.length}개 · ${glc.width}×${glc.height} · ${fps.toFixed(0)} fps`; }
+  if (rec) $('rectime').textContent = fmtTime((performance.now() - recStart) / 1000);
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- 9. 녹화 ---------------- */
+let rec = null, recChunks = [], recStart = 0;
+const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function toggleRec(){
+  if (rec) { rec.stop(); return; }
+  const stream = glc.captureStream(30);
+  if (main.kind === 'file' && audio.dest) audio.dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+  const types = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  const mimeType = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+  try { rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 16e6 }); }
+  catch (e) { alert('이 브라우저는 녹화를 지원하지 않습니다.'); return; }
+  recChunks = [];
+  rec.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
+  rec.onstop = () => {
+    const type = rec.mimeType || 'video/webm', ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const url = URL.createObjectURL(new Blob(recChunks, { type }));
+    const a = document.createElement('a'); a.href = url;
+    a.download = `video-matrix-${new Date().toISOString().slice(0,19).replace(/[:T]/g, '')}.${ext}`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    rec = null; updateButtons();
+  };
+  rec.start(500); recStart = performance.now();
+  $('recNote').textContent = `형식: ${(mimeType || 'webm').split(';')[0]}`;
+  updateButtons();
+}
+
+/* ---------------- 10. UI ---------------- */
+function updateButtons(){
+  const v = main.el instanceof HTMLVideoElement ? main.el : null;
+  $('playBtn').disabled = !v;
+  $('playBtn').textContent = v && v.paused ? '재생' : '일시정지';
+  $('muteBtn').disabled = main.kind !== 'file';
+  $('muteBtn').textContent = audio.muted ? '소리 꺼짐' : '소리 켜짐';
+  $('demoBtn').classList.toggle('on', main.kind === 'demo');
+  $('camBtn').classList.toggle('on', main.kind === 'camera');
+  $('recBtn').classList.toggle('rec', !!rec);
+  $('recBtn').textContent = rec ? '■ 녹화 정지' : '● 녹화';
+  $('recdot').style.display = rec ? 'block' : 'none';
+}
+function renderFootList(){
+  const ul = $('footlist'); ul.innerHTML = '';
+  if (atlasInfo) {
+    const li = document.createElement('li');
+    const cls = atlasInfo.status === 'OK' ? 'ok' : (atlasInfo.status === '불러오는 중' ? '' : 'bad');
+    li.innerHTML = `<span class="n"></span><span class="s ${cls}">${atlasInfo.status}</span>`;
+    li.querySelector('.n').textContent = `아틀라스 · 클립 ${atlasInfo.clips.length}개 (${atlasInfo.duration}초 루프)`;
+    li.title = atlasInfo.clips.map(c => c.file).join('\n');
+    ul.appendChild(li);
+  }
+  videoClips.forEach((c, i) => {
+    const li = document.createElement('li');
+    const cls = c.status === 'OK' ? 'ok' : (c.status === '불러오는 중' ? '' : 'bad');
+    li.innerHTML = `<span class="n"></span><span class="s ${cls}">${c.status}</span><button title="삭제">×</button>`;
+    li.querySelector('.n').textContent = c.name;
+    li.querySelector('button').onclick = () => removeVideoClip(i);
+    ul.appendChild(li);
+  });
+  if (!videoClips.length && !atlasInfo) ul.innerHTML = '<li><span class="n" style="color:var(--dim)">지정된 영상 푸티지 없음 — 샘플 사용 중</span></li>';
+}
+const pct = v => Math.round(v * 100) + '%';
+function bindRange(id, fmt, onChange){
+  const el = $(id), out = $(id + '-v');
+  const upd = () => { S[id] = parseFloat(el.value); out.textContent = fmt(S[id]); onChange && onChange(); };
+  el.addEventListener('input', upd); upd();
+}
+bindRange('cols', v => `${v}`, () => { if (cells.length) layout(); });
+bindRange('tint', pct); bindRange('orig', pct); bindRange('origCells', pct);
+bindRange('hold', v => v.toFixed(1) + '초'); bindRange('bpm', v => `${v}`);
+bindRange('bezel', v => v.toFixed(3)); bindRange('curve', pct); bindRange('scan', pct);
+$('rhythm').onchange = e => { S.rhythm = e.target.value; lastBeat = -1; };
+
+$('mainFile').onchange = e => { setMainFile(e.target.files[0]); e.target.value = ''; };
+$('demoBtn').onclick = () => setMain(demoCv, 1280, 720, 'demo');
+$('camBtn').onclick = startCamera;
+$('playBtn').onclick = () => { const v = main.el; if (!(v instanceof HTMLVideoElement)) return; v.paused ? v.play() : v.pause(); updateButtons(); };
+$('muteBtn').onclick = () => { audio.muted = !audio.muted; if (audio.gain) audio.gain.gain.value = audio.muted ? 0 : 1; updateButtons(); };
+$('recBtn').onclick = toggleRec;
+$('fsBtn').onclick = () => $('stage').requestFullscreen();
+$('footFiles').onchange = e => { [...e.target.files].forEach(f => addVideoClip(URL.createObjectURL(f), f.name)); e.target.value = ''; };
+$('addUrls').onclick = () => { $('footUrls').value.split(/\s+/).filter(Boolean).forEach(u => addVideoClip(u, u)); $('footUrls').value = ''; };
+$('useSynth').onchange = e => { synthTouched = true; S.useSynth = e.target.checked; rebuildActive(); };
+$('showAtlas').onchange = e => { atlasView.style.display = e.target.checked ? 'block' : 'none'; };
+
+const stage = $('stage');
+stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('drag'); });
+stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
+stage.addEventListener('drop', e => { e.preventDefault(); stage.classList.remove('drag'); setMainFile(e.dataTransfer.files[0]); });
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.code === 'Space') { e.preventDefault(); $('playBtn').click(); }
+  if (e.key === 'f' || e.key === 'F') $('fsBtn').click();
+});
+const syncAdmin = () => document.body.classList.toggle('admin', location.hash.includes('admin'));
+window.addEventListener('hashchange', syncAdmin); syncAdmin();
+
+/* ---------------- 시작 ---------------- */
+// 지정한 푸티지가 있으면 샘플은 기본으로 끔
+S.useSynth = FOOTAGE.length === 0; $('useSynth').checked = S.useSynth;
+FOOTAGE.forEach(src => addVideoClip(src, src.split('/').pop()));
+if (ATLAS) loadAtlas(ATLAS);
+rebuildActive();
+layout();
+updateButtons();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
