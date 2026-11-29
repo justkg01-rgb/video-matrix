@@ -19,8 +19,8 @@
 
 ## 현재 아틀라스의 푸티지 출처
 
-`atlas/`는 아래 12개 영상에서 각 5구간(8초)씩, 총 60타일로 만들었다. 각 영상의 권리는 원저작자에게 있으며,
-이 저장소는 비공개 개인 작업용이다.
+`atlas/`는 아래 17개 영상에서 각 3구간(8초)씩, 총 51타일로 만들었다. 각 영상의 권리는 원저작자에게 있으며,
+비상업 개인 작업용으로만 사용한다.
 
 | 영상 | 출처 |
 |---|---|
@@ -36,6 +36,11 @@
 | FULL BROADCAST Starship Flight 15 (23시간 중 20초 × 5구간) | https://youtube.com/watch?v=b9rQXkmgkdA |
 | Pexels 12734537 | https://www.pexels.com/ko-kr/video/12734537/ |
 | President Trump Gaggles with Press Upon Arrival at the White House, Oct. 6, 2026 (Wikimedia Commons, 480p) | https://commons.wikimedia.org/wiki/File:President_Trump_Gaggles_with_Press_Upon_Arrival_at_the_White_House,_Oct._6,_2026.webm |
+| 서울의 대표 쇼핑몰 / 롯데 월드몰 구석구석 보기 / 석촌 호수 공원 | https://www.youtube.com/watch?v=B8BPxQmhi40 |
+| 9/11 Video | https://www.youtube.com/watch?v=fCSm-tGb6Ok |
+| BTS (방탄소년단) 'Dynamite' Official MV | https://www.youtube.com/watch?v=gdZLi9oWNZg |
+| Transformers \| Official Trailer \| Paramount Movies | https://www.youtube.com/watch?v=CbX_SIz_9fk |
+| 'We swam to Hong Kong for freedom half a century ago. What now?' | https://www.youtube.com/watch?v=h1SBU4jd9h4 |
 
 ## 1. 푸티지로 아틀라스 만들기
 
@@ -75,6 +80,8 @@ python -m http.server 8765
 
 - **모자이크**: 가로 모니터 수, 색 맞춤 강도, 원본 섞기, 원본 전체가 뜨는 모니터 비율
 - **리듬**: 자연(모니터마다 제각각) / 파도(박자마다 대각선) / 일제(박자마다 한꺼번에)
+- **전환 효과**: 랜덤 섞기 / 노이즈 / 롤 / 와이프 / 브라운관(꺼졌다 켜짐) / 디졸브 / 글리치 / 픽셀 / 줌, 전환 길이 조절.
+  파도·일제 리듬에서는 한 박자 안의 모든 모니터가 같은 전환을 쓴다.
 - **모니터**: 베젤, 브라운관 곡률, 주사선·노이즈
 - **출력**: 녹화(mp4 지원 브라우저는 mp4, 아니면 webm), 전체화면(`F`), 재생/정지(`Space`)
 
