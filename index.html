@@ -80,7 +80,7 @@
     <section>
       <h2>모자이크</h2>
       <div class="row"><span>가로 모니터 수</span><output id="cols-v"></output></div>
-      <input type="range" id="cols" min="4" max="48" step="1" value="20">
+      <input type="range" id="cols" min="4" max="96" step="1" value="20">
       <div class="row"><span>색 맞춤 (푸티지 → 원본 색)</span><output id="tint-v"></output></div>
       <input type="range" id="tint" min="0" max="1" step="0.01" value="0.75">
       <div class="row"><span>원본 섞기</span><output id="orig-v"></output></div>
@@ -462,7 +462,8 @@ let lastBeat = -1;
 
 function layout(){
   const ar = main.h / main.w;
-  let W = Math.min(1920, Math.max(1280, main.w)); W = Math.round(W / 2) * 2;
+  // 모니터가 많으면 칸이 너무 작아지지 않게 출력 해상도를 올림
+  let W = Math.min(1920, Math.max(S.cols > 48 ? 1920 : 1280, main.w)); W = Math.round(W / 2) * 2;
   glc.width = W; glc.height = Math.round(W * ar / 2) * 2;
   rows = Math.max(1, Math.round(S.cols * ar * 4 / 3));
   const n = S.cols * rows;
@@ -519,8 +520,10 @@ function switchCell(c, i, t, exclude, type){
   c.orig = Math.random() < S.origCells;
 }
 
+let frameNo = 0;
 function updateCells(t){
   const n = active.length; if (!n) return;
+  frameNo++;   // 색 어긋남 검사는 프레임마다 모니터 1/4씩 나눠서 (모니터가 많을 때 부하 분산)
   const beatDur = 60 / S.bpm;
   if (S.rhythm !== 'organic') {
     const b = Math.floor(t / beatDur);
@@ -544,7 +547,7 @@ function updateCells(t){
     }
     else if (c.forceAt && t >= c.forceAt) { c.forceAt = 0; switchCell(c, i, t, c.clip, c.forceType); }
     else if (S.rhythm === 'organic' && t >= c.holdUntil) switchCell(c, i, t, c.clip, -1);
-    else if (t - c.switchAt > Math.max(.35, S.trDur)) {
+    else if ((i & 3) === (frameNo & 3) && t - c.switchAt > Math.max(.35, S.trDur)) {
       // 장면이 바뀌어 색이 크게 어긋나면 즉시 교체
       const k = bestClip(i, -1);
       if (k !== c.clip && score(i, c.clip) - score(i, k) > .05) switchCell(c, i, t, -1, -1);
